@@ -1,6 +1,6 @@
 package com.docIntell.backend.service;
 
-import com.docIntell.backend.DocumentStatus;
+import com.docIntell.backend.entity.DocumentStatus;
 import com.docIntell.backend.dto.DocumentResponseDto;
 import com.docIntell.backend.entity.DocumentMetaData;
 import com.docIntell.backend.repository.DocumentMetaDataRespository;
@@ -13,6 +13,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
 
 @Service
@@ -23,6 +25,8 @@ public class DocumentService implements DocumentServiceInterface {
 
     private final DocumentMetaDataRespository documentMetaDataRespository ;
     private final JdbcTemplate jdbcTemplate;
+    private final DocumentParserService documentParserService;
+    private final DocumentIngestionService documentIngestionService;
 
     @Override
     public DocumentResponseDto uploadDocument(MultipartFile file) {
@@ -37,14 +41,15 @@ public class DocumentService implements DocumentServiceInterface {
                 .contentType(ContentType)
                 .status(DocumentStatus.UPLOADING)
                 .fileSize(file.getSize())
+                .createdAt(LocalDateTime.now())
                 .build();
 
         DocumentMetaData saved=documentMetaDataRespository.save(documentMetaData);
 
         //parse the document
-        List<Document> parsedDocuments = parserService.parse(file);
+        List<Document> parsedDocuments = documentParserService.parse(file);
         //chunks created
-        int chunksCreated = ingestionService.ingest(documentMetaData, parsedDocuments);
+        int chunksCreated = documentIngestionService.ingest(documentMetaData, parsedDocuments);
 
         return DocumentResponseDto.builder()
                 .id(saved.getId())
@@ -55,6 +60,17 @@ public class DocumentService implements DocumentServiceInterface {
                 .message("Document uploaded successfully.")
                 .build();
 
-        return null;
+    }
+
+    @Override
+    public List<DocumentResponseDto> uploadMultipleDocuments(List<MultipartFile> files) {
+        List<DocumentResponseDto> responseDtos =new ArrayList<>();
+
+        for(MultipartFile file : files){
+            DocumentResponseDto documentResponseDto = uploadDocument(file);
+            responseDtos.add(documentResponseDto);
+        }
+
+        return responseDtos;
     }
 }

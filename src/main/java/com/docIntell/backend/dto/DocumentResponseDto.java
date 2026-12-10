@@ -1,6 +1,6 @@
 package com.docIntell.backend.dto;
 
-import com.docIntell.backend.DocumentStatus;
+import com.docIntell.backend.entity.DocumentStatus;
 import lombok.*;
 
 import java.util.UUID;

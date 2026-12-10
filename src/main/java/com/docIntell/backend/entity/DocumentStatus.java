@@ -1,9 +1,9 @@
-package com.docIntell.backend;
+package com.docIntell.backend.entity;
 
 
 public enum DocumentStatus {
     UPLOADING,
     PROCESSING,
-    Indexed,
-    Failed
+    INDEXED,
+    FAILED
 }

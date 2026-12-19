@@ -1,6 +1,7 @@
 package com.docIntell.backend.controller;
 
 import com.docIntell.backend.dto.ApiResponse;
+import com.docIntell.backend.dto.DocumentMetadataDto;
 import com.docIntell.backend.dto.DocumentResponseDto;
 import com.docIntell.backend.service.DocumentService;
 import com.docIntell.backend.service.intefaces.DocumentServiceInterface;
@@ -10,13 +11,11 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RequestParam;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
+import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/v1/documents")
@@ -49,6 +48,42 @@ public class DocumentController {
                         .success(true)
                         .message("Documents uploaded successfully.")
                         .data(responseDtos)
+                        .timestamp(java.time.LocalDateTime.now())
+                        .build());
+    }
+
+    @GetMapping
+    public ResponseEntity<ApiResponse<List<DocumentMetadataDto>>> getAllDocuments() {
+        List<DocumentMetadataDto> responseDtos=documentService.getAllDocuments();
+        return ResponseEntity.status(HttpStatus.OK)
+                .body(ApiResponse.<List<DocumentMetadataDto>>builder()
+                        .success(true)
+                        .message("Documents retrieved successfully.")
+                        .data(responseDtos)
+                        .timestamp(java.time.LocalDateTime.now())
+                        .build());
+    }
+
+    @GetMapping("/{id}")
+    public ResponseEntity<ApiResponse<DocumentMetadataDto>> getDocumentById(@PathVariable UUID id) {
+
+        DocumentMetadataDto responseDto=documentService.getDocumentById(id);
+        return ResponseEntity.status(HttpStatus.OK)
+                .body(ApiResponse.<DocumentMetadataDto>builder()
+                        .success(true)
+                        .message("Document retrieved successfully.")
+                        .data(responseDto)
+                        .timestamp(java.time.LocalDateTime.now())
+                        .build());
+    }
+
+    @DeleteMapping("/{id}")
+    public ResponseEntity<ApiResponse<Void>> deleteDocument(@PathVariable UUID id) {
+        documentService.deleteDocument(id);
+        return ResponseEntity.status(HttpStatus.NO_CONTENT)
+                .body(ApiResponse.<Void>builder()
+                        .success(true)
+                        .message("Document deleted successfully.")
                         .timestamp(java.time.LocalDateTime.now())
                         .build());
     }

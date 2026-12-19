@@ -2,6 +2,7 @@ package com.docIntell.backend.config;
 
 
 import io.swagger.v3.oas.models.OpenAPI;
+import org.modelmapper.ModelMapper;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -41,6 +42,11 @@ public class ProjectConfig {
                                 .description("API documentation for DocIntell application")
                                 .version("1.0.0")
                 );
+    }
+
+    @Bean
+    public ModelMapper modelMapper() {
+        return new ModelMapper();
     }
 
 }

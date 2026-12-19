@@ -1,14 +1,19 @@
 package com.docIntell.backend.service;
 
+import com.docIntell.backend.dto.DocumentMetadataDto;
 import com.docIntell.backend.entity.DocumentStatus;
 import com.docIntell.backend.dto.DocumentResponseDto;
 import com.docIntell.backend.entity.DocumentMetaData;
+import com.docIntell.backend.exception.DocumentProcessException;
+import com.docIntell.backend.exception.ResourceNotFoundException;
 import com.docIntell.backend.repository.DocumentMetaDataRespository;
 import com.docIntell.backend.service.intefaces.DocumentServiceInterface;
 import lombok.RequiredArgsConstructor;
+import org.modelmapper.ModelMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.document.Document;
+import org.springframework.ai.document.DocumentMetadata;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
@@ -16,6 +21,7 @@ import org.springframework.web.multipart.MultipartFile;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 
 @Service
 @RequiredArgsConstructor
@@ -27,6 +33,7 @@ public class DocumentService implements DocumentServiceInterface {
     private final JdbcTemplate jdbcTemplate;
     private final DocumentParserService documentParserService;
     private final DocumentIngestionService documentIngestionService;
+    private final ModelMapper modelMapper;
 
     @Override
     public DocumentResponseDto uploadDocument(MultipartFile file) {
@@ -45,11 +52,18 @@ public class DocumentService implements DocumentServiceInterface {
                 .build();
 
         DocumentMetaData saved=documentMetaDataRespository.save(documentMetaData);
+        List<Document> parsedDocuments =null;
+        int chunksCreated =0;
 
-        //parse the document
-        List<Document> parsedDocuments = documentParserService.parse(file);
-        //chunks created
-        int chunksCreated = documentIngestionService.ingest(documentMetaData, parsedDocuments);
+        try {
+            //parse the document
+          parsedDocuments = documentParserService.parse(file);
+            //chunks created
+            chunksCreated = documentIngestionService.ingest(documentMetaData, parsedDocuments);
+        } catch (DocumentProcessException e) {
+            documentMetaDataRespository.delete(documentMetaData);
+            throw e;
+        }
 
         return DocumentResponseDto.builder()
                 .id(saved.getId())
@@ -72,5 +86,36 @@ public class DocumentService implements DocumentServiceInterface {
         }
 
         return responseDtos;
+    }
+
+    @Override
+    public List<DocumentMetadataDto> getAllDocuments() {
+      List<DocumentMetaData> allDocuments= documentMetaDataRespository.findAllByOrderByCreatedAtDesc();
+
+     return allDocuments.stream()
+              .map(documentMetaData -> modelMapper.map(documentMetaData, DocumentMetadataDto.class))
+              .toList();
+    }
+
+
+
+    @Override
+    public DocumentMetadataDto getDocumentById(UUID id) {
+
+       DocumentMetaData documentMetaData= documentMetaDataRespository.findById(id).orElseThrow(()->new ResourceNotFoundException("Document with given id is not present"));
+        return modelMapper.map(documentMetaData, DocumentMetadataDto.class);
+    }
+
+    @Override
+    public void deleteDocument(UUID id) {
+        DocumentMetaData documentMetaData= documentMetaDataRespository.findById(id).orElseThrow(()->new ResourceNotFoundException("Document with given id is not present"));
+
+        try {
+            String deleteVectorSql = "DELETE FROM vector_store WHERE metadata->>'documentId' = ?";
+            int deletedCount = jdbcTemplate.update(deleteVectorSql,id.toString());
+            log.info("Deleted {} records", deletedCount);
+        } catch (Exception e) {
+            log.warn("could not delete vector store records for documentId {}: {}", id, e.getMessage());
+        }
     }
 }

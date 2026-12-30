@@ -63,6 +63,7 @@ public class DocumentIngestionService {
                 Map<String, Object> enrichedMetadata = new HashMap<>(chunk.getMetadata());
                 enrichedMetadata.put("documentId",documentMetaData.getId().toString());
                 enrichedMetadata.put("chunkIndex",i);
+                enrichedMetadata.put("userId",documentMetaData.getUser().getId().toString());
                 enrichedMetadata.put("fileName",documentMetaData.getFileName());
                 enrichedMetadata.put("contentType",documentMetaData.getContentType());
 

@@ -4,6 +4,7 @@ import com.docIntell.backend.dto.DocumentMetadataDto;
 import com.docIntell.backend.entity.DocumentStatus;
 import com.docIntell.backend.dto.DocumentResponseDto;
 import com.docIntell.backend.entity.DocumentMetaData;
+import com.docIntell.backend.entity.User;
 import com.docIntell.backend.exception.DocumentProcessException;
 import com.docIntell.backend.exception.ResourceNotFoundException;
 import com.docIntell.backend.repository.DocumentMetaDataRespository;
@@ -36,7 +37,7 @@ public class DocumentService implements DocumentServiceInterface {
     private final ModelMapper modelMapper;
 
     @Override
-    public DocumentResponseDto uploadDocument(MultipartFile file) {
+    public DocumentResponseDto uploadDocument(MultipartFile file, User user) {
 
         String FileName=file.getName()!=null ? file.getOriginalFilename() : "Document";
 
@@ -49,6 +50,7 @@ public class DocumentService implements DocumentServiceInterface {
                 .status(DocumentStatus.UPLOADING)
                 .fileSize(file.getSize())
                 .createdAt(LocalDateTime.now())
+                .user(user)
                 .build();
 
         DocumentMetaData saved=documentMetaDataRespository.save(documentMetaData);
@@ -72,16 +74,17 @@ public class DocumentService implements DocumentServiceInterface {
                 .status(saved.getStatus())
                 .chunksCreated(chunksCreated)
                 .message("Document uploaded successfully.")
+                .userId(user.getId())
                 .build();
 
     }
 
     @Override
-    public List<DocumentResponseDto> uploadMultipleDocuments(List<MultipartFile> files) {
+    public List<DocumentResponseDto> uploadMultipleDocuments(List<MultipartFile> files,User user) {
         List<DocumentResponseDto> responseDtos =new ArrayList<>();
 
         for(MultipartFile file : files){
-            DocumentResponseDto documentResponseDto = uploadDocument(file);
+            DocumentResponseDto documentResponseDto = uploadDocument(file,user);
             responseDtos.add(documentResponseDto);
         }
 
@@ -117,5 +120,14 @@ public class DocumentService implements DocumentServiceInterface {
         } catch (Exception e) {
             log.warn("could not delete vector store records for documentId {}: {}", id, e.getMessage());
         }
+    }
+
+    @Override
+    public List<DocumentMetadataDto> getAllDocumentsforUser(User user) {
+        List<DocumentMetaData> Documents= documentMetaDataRespository.findByUserByCreatedAtDec(user);
+
+        return Documents.stream()
+                .map(documentMetaData -> modelMapper.map(documentMetaData, DocumentMetadataDto.class))
+                .toList();
     }
 }

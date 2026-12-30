@@ -3,6 +3,7 @@ package com.docIntell.backend.controller;
 import com.docIntell.backend.dto.ApiResponse;
 import com.docIntell.backend.dto.DocumentMetadataDto;
 import com.docIntell.backend.dto.DocumentResponseDto;
+import com.docIntell.backend.entity.User;
 import com.docIntell.backend.service.DocumentService;
 import com.docIntell.backend.service.intefaces.DocumentServiceInterface;
 import io.swagger.v3.oas.annotations.Operation;
@@ -11,6 +12,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -25,9 +28,10 @@ public class DocumentController {
     private final DocumentServiceInterface documentService;
 
     @PostMapping(value = "/upload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    public ResponseEntity<ApiResponse<?>> uploadDocument(@RequestParam("file") MultipartFile file) {
+    public ResponseEntity<ApiResponse<?>> uploadDocument(@RequestParam("file") MultipartFile file, Authentication authentication) {
 
-        DocumentResponseDto documentResponseDto = this.documentService.uploadDocument(file);
+        User user = (User) authentication.getPrincipal();
+        DocumentResponseDto documentResponseDto = this.documentService.uploadDocument(file,user);
 
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(ApiResponse.<DocumentResponseDto>builder()
@@ -41,8 +45,9 @@ public class DocumentController {
     @PostMapping(value = "/upload-multiple", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @Operation(summary = "Upload multiple documents",
             description = "Uploads multiple documents and returns their metadata.")
-    public ResponseEntity<ApiResponse<List<DocumentResponseDto>>> uploadMultiple(@RequestParam("files") List<MultipartFile> files) {
-            List<DocumentResponseDto> responseDtos=documentService.uploadMultipleDocuments(files);
+    public ResponseEntity<ApiResponse<List<DocumentResponseDto>>> uploadMultiple(@RequestParam("files") List<MultipartFile> files,Authentication authentication) {
+        User user = (User) authentication.getPrincipal();
+            List<DocumentResponseDto> responseDtos=documentService.uploadMultipleDocuments(files,user);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(ApiResponse.<List<DocumentResponseDto>>builder()
                         .success(true)
@@ -52,6 +57,7 @@ public class DocumentController {
                         .build());
     }
 
+    @PreAuthorize("hasRole('ADMIN')")
     @GetMapping
     public ResponseEntity<ApiResponse<List<DocumentMetadataDto>>> getAllDocuments() {
         List<DocumentMetadataDto> responseDtos=documentService.getAllDocuments();
@@ -84,6 +90,19 @@ public class DocumentController {
                 .body(ApiResponse.<Void>builder()
                         .success(true)
                         .message("Document deleted successfully.")
+                        .timestamp(java.time.LocalDateTime.now())
+                        .build());
+    }
+
+    @GetMapping("/user")
+    public ResponseEntity<ApiResponse<List<DocumentMetadataDto>>> getAllDocumentsForUser(Authentication authentication) {
+        User user = (User) authentication.getPrincipal();
+        List<DocumentMetadataDto> responseDtos=documentService.getAllDocumentsforUser(user);
+        return ResponseEntity.status(HttpStatus.OK)
+                .body(ApiResponse.<List<DocumentMetadataDto>>builder()
+                        .success(true)
+                        .message("Documents retrieved successfully.")
+                        .data(responseDtos)
                         .timestamp(java.time.LocalDateTime.now())
                         .build());
     }

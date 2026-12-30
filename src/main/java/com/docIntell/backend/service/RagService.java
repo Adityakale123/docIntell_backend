@@ -2,6 +2,7 @@ package com.docIntell.backend.service;
 
 import com.docIntell.backend.config.AppProperties;
 import com.docIntell.backend.dto.*;
+import com.docIntell.backend.entity.User;
 import jakarta.validation.constraints.NotBlank;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
@@ -10,6 +11,7 @@ import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.document.Document;
 import org.springframework.ai.vectorstore.SearchRequest;
 import org.springframework.ai.vectorstore.VectorStore;
+import org.springframework.ai.vectorstore.filter.Filter;
 import org.springframework.ai.vectorstore.filter.FilterExpressionBuilder;
 import org.springframework.stereotype.Service;
 import reactor.core.publisher.Flux;
@@ -30,13 +32,14 @@ public class RagService {
     private final AppProperties appProperties;
     private final ChatClient chatClient;
 
-    public SearchResultDto searchSimilarChunks(SearchRequestDto request){
+    public SearchResultDto searchSimilarChunks(SearchRequestDto request, User user) {
 
         List<Document>matchedDocs=retriveRelevantDocuments(
                 request.getQuery(),
                 request.getDocumentId(),
                 request.getTopK(),
-                request.getSimilaritySearch()
+                request.getSimilaritySearch(),
+                user
         );
         List<CitationDto> citations = matchedDocs.stream()
                 .map(this::mapToCitation)
@@ -91,7 +94,7 @@ public class RagService {
                 .build();
     }
 
-    private List<Document> retriveRelevantDocuments(@NotBlank(message = "Query cannot be blank") String query, UUID documentId, Integer topK, Double similaritySearch) {
+    private List<Document> retriveRelevantDocuments(@NotBlank(message = "Query cannot be blank") String query, UUID documentId, Integer topK, Double similaritySearch,User user) {
 
         int effectiveTopK = (topK != null && topK > 0) ? topK : appProperties.getRag().getTopK();
         double effectiveSimilarity = (similaritySearch != null) ? similaritySearch : appProperties.getRag().getSimilarityThreshold();
@@ -105,10 +108,23 @@ public class RagService {
             searchRequestBuilder.similarityThreshold(effectiveSimilarity);
         }
 
+        FilterExpressionBuilder b= new FilterExpressionBuilder();
+        Filter.Expression filterExpression;
         if(documentId!=null){
-            FilterExpressionBuilder b= new FilterExpressionBuilder();
+
+            filterExpression =
+                    b.and(
+                            b.eq("userId", user.getId().toString()),
+                            b.eq("documentId", documentId.toString())
+
+                    ).build();
             searchRequestBuilder.filterExpression(b.eq("documentId",documentId.toString()).build());
+        }else {
+            filterExpression = b.eq("userId", user.getId().toString()).build();
+
         }
+
+        searchRequestBuilder.filterExpression(filterExpression);
 
         try {
             List<Document> documents = vectorStore.similaritySearch(searchRequestBuilder.build());
@@ -121,7 +137,7 @@ public class RagService {
 
     }
 
-    public ChatResponseDto askQuestion(ChatRequestDto request){
+    public ChatResponseDto askQuestion(ChatRequestDto request,User user) {
 
         long startTime = System.currentTimeMillis();
         log.info("Processing query: '{}' for documentId: {}", request.getQuestion(), request.getDocumentId());
@@ -130,7 +146,8 @@ public class RagService {
                 request.getQuestion(),
                 request.getDocumentId(),
                 request.getTopK(),
-                request.getMinSimilarityScore()
+                request.getMinSimilarityScore(),
+                user
         );
 
         List<CitationDto> citationsDto = similarDocuments.stream()
@@ -157,7 +174,7 @@ public class RagService {
 
     }
 
-    public Flux<String> streamQuestionAnswer(ChatRequestDto request) {
+    public Flux<String> streamQuestionAnswer(ChatRequestDto request,User user) {
 
         long startTime = System.currentTimeMillis();
         log.info("Streaming query: '{}'", request.getQuestion());
@@ -166,7 +183,8 @@ public class RagService {
                 request.getQuestion(),
                 request.getDocumentId(),
                 request.getTopK(),
-                request.getMinSimilarityScore()
+                request.getMinSimilarityScore(),
+                user
         );
 
 

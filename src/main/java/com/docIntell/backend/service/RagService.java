@@ -2,12 +2,15 @@ package com.docIntell.backend.service;
 
 import com.docIntell.backend.config.AppProperties;
 import com.docIntell.backend.dto.*;
+import com.docIntell.backend.entity.Conversations;
 import com.docIntell.backend.entity.User;
+import com.docIntell.backend.repository.ConversationRepository;
 import jakarta.validation.constraints.NotBlank;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.chat.memory.ChatMemory;
 import org.springframework.ai.document.Document;
 import org.springframework.ai.vectorstore.SearchRequest;
 import org.springframework.ai.vectorstore.VectorStore;
@@ -31,6 +34,7 @@ public class RagService {
     private final VectorStore vectorStore;
     private final AppProperties appProperties;
     private final ChatClient chatClient;
+    private final ConversationRepository conversationRepository;
 
     public SearchResultDto searchSimilarChunks(SearchRequestDto request, User user) {
 
@@ -140,6 +144,11 @@ public class RagService {
     public ChatResponseDto askQuestion(ChatRequestDto request,User user) {
 
         long startTime = System.currentTimeMillis();
+
+        String conversationId = request.getConversationId()!=null?request.getConversationId():UUID.randomUUID().toString();
+
+        ensureConversationExists(conversationId,user,request.getQuestion());
+
         log.info("Processing query: '{}' for documentId: {}", request.getQuestion(), request.getDocumentId());
 
         List<Document> similarDocuments=this.retriveRelevantDocuments(
@@ -156,10 +165,12 @@ public class RagService {
 
         String contextText = buildContextString(similarDocuments);
 
-        String prompt = buildPrompt(request.getQuestion(),contextText);
+       // String prompt = buildPrompt(request.getQuestion(),contextText);
 
         String answer = this.chatClient.prompt()
-                .user(prompt)
+                .system(system->system.param("doc_context",contextText))
+                .user(request.getQuestion())
+                .advisors(a->a.param(ChatMemory.CONVERSATION_ID,request.getConversationId()))
                 .call()
                 .content();
         long responseTime = System.currentTimeMillis() - startTime;
@@ -174,12 +185,82 @@ public class RagService {
 
     }
 
-    public Flux<String> streamQuestionAnswer(ChatRequestDto request,User user) {
+    private void ensureConversationExists(String conversationId, User user, @NotBlank(message = "Question cannot be blank") String question) {
+
+        conversationRepository.findByIdAndUser(conversationId, user)
+                .orElseGet(() -> {
+                    log.info("Conversation {} not found for user {}, creating new conversation.", conversationId, user.getUsername());
+                    return conversationRepository.save(
+                            Conversations.builder()
+                                    .id(conversationId)
+                                    .title(question.length() > 50 ? question.substring(0, 47) + "....." : question)
+                                    .user(user)
+                                    .createdAt(java.time.LocalDateTime.now())
+                                    .updatedAt(java.time.LocalDateTime.now())
+                                    .build()
+                    );
+                });
+
+    }
+
+//    public Flux<String> streamQuestionAnswer(ChatRequestDto request,User user) {
+//
+//        long startTime = System.currentTimeMillis();
+//        log.info("Streaming query: '{}'", request.getQuestion());
+//
+//        String conversationId = request.getConversationId()!=null?request.getConversationId():UUID.randomUUID().toString();
+//        request.setConversationId(conversationId);
+//        ensureConversationExists(conversationId,user,request.getQuestion());
+//
+//        List<Document> similarDocuments=this.retriveRelevantDocuments(
+//                request.getQuestion(),
+//                request.getDocumentId(),
+//                request.getTopK(),
+//                request.getMinSimilarityScore(),
+//                user
+//        );
+//
+//
+//        String contextText = buildContextString(similarDocuments);
+//
+//     //  String prompt = buildPrompt(request.getQuestion(),contextText);
+//
+//        return chatClient.prompt()
+//                .system(system->system.param("doc_context",contextText))
+//                .user(request.getQuestion())
+//                .advisors(a->a.param(ChatMemory.CONVERSATION_ID,request.getConversationId()))
+//                .stream()
+//                .content();
+//
+//    }
+public Flux<String> streamQuestionAnswer(ChatRequestDto request, User user) {
+
+    return Flux.defer(() -> {
 
         long startTime = System.currentTimeMillis();
-        log.info("Streaming query: '{}'", request.getQuestion());
 
-        List<Document> similarDocuments=this.retriveRelevantDocuments(
+        log.info("========== STREAM START ==========");
+
+        String conversationId = request.getConversationId() != null
+                ? request.getConversationId()
+                : UUID.randomUUID().toString();
+
+        request.setConversationId(conversationId);
+
+        long dbStart = System.currentTimeMillis();
+
+        ensureConversationExists(
+                conversationId,
+                user,
+                request.getQuestion()
+        );
+
+        log.info("Conversation check took: {} ms",
+                System.currentTimeMillis() - dbStart);
+
+        long searchStart = System.currentTimeMillis();
+
+        List<Document> similarDocuments = retriveRelevantDocuments(
                 request.getQuestion(),
                 request.getDocumentId(),
                 request.getTopK(),
@@ -187,44 +268,69 @@ public class RagService {
                 user
         );
 
+        log.info("Vector search took: {} ms",
+                System.currentTimeMillis() - searchStart);
 
         String contextText = buildContextString(similarDocuments);
 
-        String prompt = buildPrompt(request.getQuestion(),contextText);
+        log.info("Retrieved {} documents", similarDocuments.size());
+
+        long aiStart = System.currentTimeMillis();
 
         return chatClient.prompt()
-                .user(prompt)
+                .system(system -> system.param("doc_context", contextText))
+                .user(request.getQuestion())
+                .advisors(a -> a.param(
+                        ChatMemory.CONVERSATION_ID,
+                        conversationId
+                ))
                 .stream()
-                .content();
+                .content()
+                .doOnNext(token -> {
+                    // Log only when the first token arrives
+                    if (System.currentTimeMillis() - aiStart < 10000) {
+                        log.debug("AI streaming token received");
+                    }
+                })
+                .doOnComplete(() -> {
+                    log.info("AI streaming completed in {} ms",
+                            System.currentTimeMillis() - aiStart);
 
-    }
+                    log.info("Total request time: {} ms",
+                            System.currentTimeMillis() - startTime);
+                })
+                .doOnError(error ->
+                        log.error("AI streaming failed", error)
+                );
+    });
+}
 
 
 
-    private String buildPrompt(@NotBlank(message = "Question cannot be blank") String question, String contextText) {
+//    private String buildPrompt(@NotBlank(message = "Question cannot be blank") String question, String contextText) {
+//
+//        if(contextText!=null&&!contextText.isBlank()){
+//            return String.format("""
+//                Document Context:
+//                --------------------
+//                %s
+//                --------------------
+//
+//                User Message / Question: %s
+//
+//                Instructions:
+//                - If the user's question relates to the document context above, prioritize answering using that context and reference key sections.
+//                - If the user is asking a general question, greeting, or discussing topics beyond the document context, respond helpfully and conversationally using your general knowledge while weaving in relevant document context if applicable.
+//                """,contextText,question);
+//        }else{
+//            return String.format("""
+//                User Message / Question: %s
+//                Instructions:
+//                  - Respond helpfully, accurately,and conversationally to the user's message using your broad knowledge base.
+//                    """,question);
+//        }
 
-        if(contextText!=null&&!contextText.isBlank()){
-            return String.format("""
-                Document Context:
-                --------------------
-                %s
-                --------------------
-
-                User Message / Question: %s
-
-                Instructions:
-                - If the user's question relates to the document context above, prioritize answering using that context and reference key sections.
-                - If the user is asking a general question, greeting, or discussing topics beyond the document context, respond helpfully and conversationally using your general knowledge while weaving in relevant document context if applicable.
-                """,contextText,question);
-        }else{
-            return String.format("""
-                User Message / Question: %s
-                Instructions:
-                  - Respond helpfully, accurately,and conversationally to the user's message using your broad knowledge base.
-                    """,question);
-        }
-
-    }
+  //  }
 
     private String buildContextString(List<Document> similarDocuments){
 

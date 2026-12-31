@@ -1,9 +1,15 @@
 package com.docIntell.backend.config;
 
 
+import io.swagger.v3.oas.models.Components;
 import io.swagger.v3.oas.models.OpenAPI;
+import io.swagger.v3.oas.models.security.SecurityRequirement;
+import io.swagger.v3.oas.models.security.SecurityScheme;
 import org.modelmapper.ModelMapper;
 import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.chat.client.advisor.MessageChatMemoryAdvisor;
+import org.springframework.ai.chat.client.advisor.SimpleLoggerAdvisor;
+import org.springframework.ai.chat.memory.ChatMemory;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -12,7 +18,7 @@ public class ProjectConfig {
 
 
     @Bean
-    public ChatClient chatClient(ChatClient.Builder builder){
+    public ChatClient chatClient(ChatClient.Builder builder, ChatMemory chatMemory) {
         return builder.defaultSystem("""
                         You are DocIntell, an intelligent, versatile, and friendly AI document intelligence assistant.
                         
@@ -25,7 +31,12 @@ public class ProjectConfig {
                         3. Hybrid Synthesis: If the document context partially covers a topic, synthesize the document facts with your broader knowledge to give a complete, high-quality answer.
                         
                         4. Tone & Format: Always be warm, professional, clear, and structured. Use Markdown (headings, bullet points, bold text, code blocks) to make responses easy to read.
+                        
+                        Document Context is:
+                        {doc_context}
+                        
                         """)
+                .defaultAdvisors(new SimpleLoggerAdvisor(),MessageChatMemoryAdvisor.builder(chatMemory).build())
                 .build();
     }
 
@@ -35,13 +46,28 @@ public class ProjectConfig {
 
     @Bean
     public OpenAPI openAPI() {
+        String SecuritySchemeName = "bearerAuth";
         return new OpenAPI()
                 .info(
                         new io.swagger.v3.oas.models.info.Info()
                                 .title("DocIntell API")
                                 .description("API documentation for DocIntell application")
                                 .version("1.0.0")
-                );
+                )
+                .components(new Components()
+                        .addSecuritySchemes(
+                                SecuritySchemeName,
+                                new SecurityScheme()
+                                        .name(SecuritySchemeName)
+                                        .type(SecurityScheme.Type.HTTP)
+                                        .scheme("bearer")
+                                        .bearerFormat("JWT")
+                        ))
+                .addSecurityItem(
+                        new SecurityRequirement()
+                                .addList(SecuritySchemeName)
+                )
+                ;
     }
 
     @Bean

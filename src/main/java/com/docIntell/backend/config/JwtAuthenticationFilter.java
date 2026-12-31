@@ -1,3 +1,4 @@
+
 package com.docIntell.backend.config;
 
 import com.docIntell.backend.entity.User;
@@ -25,44 +26,64 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     private final CustomUserDetailService customUserDetailService;
     private final UserRepository userRepository;
 
-
     @Override
-    protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain) throws ServletException, IOException {
+    protected void doFilterInternal(
+            HttpServletRequest request,
+            HttpServletResponse response,
+            FilterChain filterChain
+    ) throws ServletException, IOException {
 
         String authHeader = request.getHeader("Authorization");
 
-        if(authHeader == null || !authHeader.startsWith("Bearer ")) {
+        if (authHeader == null || !authHeader.startsWith("Bearer ")) {
             filterChain.doFilter(request, response);
             return;
         }
 
         String token = authHeader.substring(7);
-        String userName;
 
         try {
+            String username = jwtService.extractUsername(token);
 
-            userName = jwtService.extractUsername(token);
+            if (username != null &&
+                    SecurityContextHolder.getContext().getAuthentication() == null) {
 
-            if(userName==null || jwtService.isTokenValid(token, customUserDetailService.loadUserByUsername(userName))) {
-                filterChain.doFilter(request, response);
-                return;
+                var userDetails =
+                        customUserDetailService.loadUserByUsername(username);
+
+                if (jwtService.isTokenValid(token, userDetails)) {
+
+                    // Fetch the actual User entity
+                    User user = userRepository.findByUsername(username)
+                            .orElseThrow(() ->
+                                    new RuntimeException("User not found")
+                            );
+
+                    // Set User entity as principal
+                    var authentication =
+                            new UsernamePasswordAuthenticationToken(
+                                    user,
+                                    null,
+                                    userDetails.getAuthorities()
+                            );
+
+                    authentication.setDetails(
+                            new WebAuthenticationDetailsSource()
+                                    .buildDetails(request)
+                    );
+
+                    SecurityContextHolder.getContext()
+                            .setAuthentication(authentication);
+                }
             }
-            var user = userRepository.findByUsername(userName).orElseThrow(() -> new RuntimeException("User not found"));
-            var authentication = new UsernamePasswordAuthenticationToken(user,null, customUserDetailService.loadUserByUsername(userName).getAuthorities());
-
-            authentication.setDetails(
-                    new WebAuthenticationDetailsSource().buildDetails(request)
-            );
-
-            SecurityContextHolder.getContext().setAuthentication(authentication);
 
         } catch (Exception e) {
-            filterChain.doFilter(request, response);
-            e.printStackTrace();
-            return;
+            SecurityContextHolder.clearContext();
+            System.err.println(
+                    "JWT authentication failed: " + e.getMessage()
+            );
         }
 
         filterChain.doFilter(request, response);
-
     }
 }

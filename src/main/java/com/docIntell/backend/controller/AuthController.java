@@ -35,13 +35,13 @@ public class AuthController {
     public ResponseEntity<LoginResponse> login(@RequestBody LoginRequest loginRequest) {
 
         Authentication authentication = new UsernamePasswordAuthenticationToken(
-                loginRequest.Username(),
-                loginRequest.Password()
+                loginRequest.username(),
+                loginRequest.password()
         );
 
         Authentication authenticated = authenticationManager.authenticate(authentication);
 
-        User user = userRepository.findByUsername(loginRequest.Username())
+        User user = userRepository.findByUsername(loginRequest.username())
                 .orElseThrow(() -> new RuntimeException("User not found"));
 
         String token = jwtService.generateToken(new CustomUserDetail(user));

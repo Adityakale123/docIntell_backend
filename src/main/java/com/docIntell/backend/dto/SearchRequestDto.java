@@ -13,7 +13,7 @@ import java.util.UUID;
 public class SearchRequestDto {
 
     @NotBlank(message = "Query cannot be blank")
-    private String Query;
+    private String query;
 
     private UUID documentId;
 

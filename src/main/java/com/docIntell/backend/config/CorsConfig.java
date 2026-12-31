@@ -1,4 +1,3 @@
-
 package com.docIntell.backend.config;
 
 import lombok.RequiredArgsConstructor;
@@ -15,8 +14,9 @@ public class CorsConfig implements WebMvcConfigurer {
     @Override
     public void addCorsMappings(CorsRegistry registry) {
         registry.addMapping("/api/**")
-                .allowedOrigins(appProperties.getCors().getAllowedOrigins())
-                .allowedMethods(appProperties.getCors().getAllowedMethods())
-                .allowedHeaders(appProperties.getCors().getAllowedHeaders());
+                .allowedOrigins("http://localhost:3000")
+                .allowedMethods("GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS")
+                .allowedHeaders("*")
+                .allowCredentials(true);
     }
 }

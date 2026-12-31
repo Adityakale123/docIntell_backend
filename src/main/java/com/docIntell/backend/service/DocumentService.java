@@ -124,7 +124,7 @@ public class DocumentService implements DocumentServiceInterface {
 
     @Override
     public List<DocumentMetadataDto> getAllDocumentsforUser(User user) {
-        List<DocumentMetaData> Documents= documentMetaDataRespository.findByUserByCreatedAtDec(user);
+        List<DocumentMetaData> Documents= documentMetaDataRespository.findByUserOrderByCreatedAtDesc(user);
 
         return Documents.stream()
                 .map(documentMetaData -> modelMapper.map(documentMetaData, DocumentMetadataDto.class))
